@@ -177,9 +177,11 @@
 
   <!-- KLASSE -->
   <section id="t-klasse" hidden>
+    <div class="box" id="teamsStart" hidden></div>
     <div class="box">
       <h2>Schüler:innen</h2>
       <div class="row"><span class="grow" id="cnt"></span></div>
+      <p class="hint" id="localHint" hidden></p>
       <div id="list"></div>
       <p class="hint">M/J tippen wechselt zwischen M, J und ohne Angabe. „Vorne“ heißt: braucht einen Platz nah an der Tafel. Grund bitte nicht notieren. Durchstreichen per Name antippen = heute abwesend (Platz bleibt frei).</p>
     </div>
@@ -277,7 +279,7 @@
     </div>
   </section>
 
-  <footer>Sitzordnung v1.1 · läuft offline · Daten nur auf diesem Gerät</footer>
+  <footer>Sitzordnung v1.2 · läuft offline · Daten nur auf diesem Gerät</footer>
 </div>
 
 <div id="ask" hidden><p id="askText"></p><div class="row"><button id="askYes" class="acc grow"></button><button id="askNo" class="grow">Abbrechen</button></div></div>
@@ -350,10 +352,7 @@
     if (!S || !Array.isArray(S.classes)) S = { ver:1, classes:[], cur:null, rooms:[], tab:'klasse', flip:false };
     S.rooms = (S.rooms || []).filter(r => r && Array.isArray(r.tables)).map(r => ({ ...r, tables:r.tables.filter(o => o && T[o.k]) }));
     S.classes.forEach(fixClass);
-    if (!S.classes.length) {
-      const imported = importTeamsAll(true);
-      if (!imported) { const c = fixClass({ name:'Meine Klasse' }); S.classes.push(c); }
-    }
+    if (!S.classes.length) S.classes.push(fixClass({ name:'Meine Klasse' })); // Teams-Klassen erst auf Antippen (importTeamsAll)
     if (!cur()) S.cur = S.classes[0].id;
     save();
   }
@@ -794,28 +793,42 @@
   function fromTeams(tc) {
     return fixClass({ name:tc.name, st:tc.st.map(s => ({ n:s.n, g:s.g })), rules:(tc.apart || []).map(p => ({ t:'apart', a:p[0], b:p[1] })), src:tc.id });
   }
-  function importTeamsAll(silent) {
-    const tcs = teamsClasses(); if (!tcs.length) return 0;
-    tcs.forEach(tc => { const c = fromTeams(tc); c.src = tc.id; S.classes.push(c); });
-    S.cur = S.classes[0].id;
-    if (!silent) flash('✓ ' + tcs.length + ' Klassen aus dem Teams-Generator');
-    return tcs.length;
+  const DEFAULT_NAME = /^(Meine Klasse|Klasse \d+)$/;
+  const newTeams = () => { const have = new Set(S.classes.map(c => c.src).filter(Boolean)); return teamsClasses().filter(tc => !have.has(tc.id)); };
+  // Übernimmt alle noch fehlenden Klassen. Eine leere, unbenannte Klasse wird gefüllt (ihr Raum bleibt), der Rest kommt neu dazu.
+  function importTeamsAll() {
+    const tcs = newTeams(); if (!tcs.length) return;
+    let first = null;
+    tcs.forEach((tc, i) => {
+      const n = fromTeams(tc), c = cur();
+      if (!i && !c.st.length && DEFAULT_NAME.test(c.name)) { Object.assign(c, { name:n.name, st:n.st, rules:n.rules, src:tc.id }); first = c; }
+      else { S.classes.push(n); first = first || n; }
+    });
+    S.cur = first.id; resetUi(); save(); render();
+    flash('✓ ' + tcs.length + (tcs.length > 1 ? ' Klassen' : ' Klasse') + ' übernommen');
   }
   function renderTeamsBox() {
-    const tcs = teamsClasses();
-    if (!tcs.length) { $('teamsBox').innerHTML = ''; return; }
-    $('teamsBox').innerHTML = '<div class="lab">Aus dem Teams-Generator übernehmen</div><div class="tg">' +
-      tcs.map(tc => `<button class="small" data-tc="${esc(tc.id)}">${esc(tc.name)} (${tc.st.length})</button>`).join('') + '</div>' +
+    const tcs = teamsClasses(), c = cur(), start = !c.st.length && tcs.length > 0, fresh = newTeams().length;
+    const btns = '<div class="tg">' + tcs.map(tc => `<button class="small" data-tc="${esc(tc.id)}">${esc(tc.name)} (${tc.st.length})</button>`).join('') + '</div>';
+    // Leere Klasse: Angebot ganz oben. Sonst unten bei „Namen hinzufügen“.
+    $('teamsStart').hidden = !start;
+    $('teamsStart').innerHTML = !start ? '' : '<h2>Klassen aus dem Teams-Generator</h2>' +
+      `<p class="hint" style="margin:0 0 12px">Auf diesem Gerät ${tcs.length > 1 ? 'sind ' + tcs.length + ' Klassen' : 'ist eine Klasse'} im Teams-Generator gespeichert. Übernommen wird erst, wenn du tippst. Die Namen bleiben auf diesem Gerät und stehen nicht im Internet.</p>` +
+      btns + (fresh > 1 ? `<button class="acc" data-all style="width:100%;margin-top:8px">${fresh === tcs.length ? 'Alle ' + fresh : 'Die ' + fresh + ' noch fehlenden'} Klassen übernehmen</button>` : '');
+    $('teamsBox').innerHTML = start || !tcs.length ? '' : '<div class="lab">Aus dem Teams-Generator übernehmen</div>' + btns +
       '<p class="hint">Fügt fehlende Namen in diese Klasse ein, mit M/J und „nie zusammen“ als Regel. Im Teams-Generator ändert sich nichts.</p>';
+    $('localHint').hidden = !c.st.length;
+    $('localHint').textContent = '🔒 Nur auf diesem Gerät gespeichert, nicht im Internet.' + (c.src ? ' Übernommen aus dem Teams-Generator.' : '');
   }
-  $('teamsBox').onclick = e => {
+  $('teamsBox').onclick = $('teamsStart').onclick = e => {
+    if (e.target.closest('[data-all]')) { importTeamsAll(); return; }
     const b = e.target.closest('[data-tc]'); if (!b) return;
     const tc = teamsClasses().find(x => x.id === b.dataset.tc); if (!tc) return;
     const c = cur(), have = new Set(c.st.map(s => s.n)); let n = 0;
     tc.st.forEach(s => { if (!have.has(s.n)) { c.st.push({ n:s.n, g:s.g === 'w' || s.g === 'm' ? s.g : '', front:false, abs:false }); n++; }
       else { const x = c.st.find(y => y.n === s.n); if (!x.g && (s.g === 'w' || s.g === 'm')) x.g = s.g; } });
     (tc.apart || []).forEach(p => { if (!c.rules.some(r => pairKey(r.a, r.b) === pairKey(p[0], p[1]))) c.rules.push({ t:'apart', a:p[0], b:p[1] }); });
-    if (/^(Meine Klasse|Klasse \d+)$/.test(c.name) && n === c.st.length) c.name = tc.name;
+    if (DEFAULT_NAME.test(c.name) && n === c.st.length) c.name = tc.name;
     c.src = tc.id; fixClass(c); save(); render(); flash(n ? '✓ ' + n + ' Namen übernommen' : 'Alle Namen waren schon da.');
   };
 
