@@ -37,7 +37,7 @@
   button.big { width:100%; min-height:64px; font-size:22px; font-weight:800; border:0; }
   button.small { min-height:44px; padding:0 12px; font-size:15px; }
   button.danger { color:var(--bad); border-color:#7f1d1d; }
-  select { padding:0 12px; max-width:100%; }
+  select { padding:0 38px 0 12px; max-width:100%; -webkit-appearance:none; appearance:none; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%23999' stroke-width='2'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 12px center; background-size:14px; }
   textarea { width:100%; min-height:180px; padding:12px; line-height:1.5; resize:vertical; }
   input[type=text] { width:100%; }
   .hint { color:var(--mut); font-size:14px; line-height:1.45; margin:8px 0 0; }
@@ -271,6 +271,7 @@
         <span class="file"><button>Datei laden</button><input type="file" id="imp" accept=".json,application/json"></span>
       </div>
       <p class="hint">Die Datei enthält alle Klassen, Regeln, Räume und den Verlauf. Damit ziehst du auf ein anderes Gerät um. Auch Klassen-Dateien aus dem Teams-Generator lassen sich hier laden.</p>
+      <p class="hint" id="iosHint" hidden>📌 <b>iPad/iPhone:</b> Safari kann gespeicherte Namen löschen, wenn du die Seite länger nicht benutzt. Lege die App deshalb über „Teilen → Zum Home-Bildschirm“ ab und öffne sie von dort. Sie startet dort leer: Sichere deine Klassen vorher als Datei und lade sie dann in der neuen App.</p>
     </div>
     <div class="box">
       <h2>Datenschutz</h2>
@@ -279,7 +280,7 @@
     </div>
   </section>
 
-  <footer>Sitzordnung v1.2 · läuft offline · Daten nur auf diesem Gerät</footer>
+  <footer>Sitzordnung v1.3 · läuft offline · Daten nur auf diesem Gerät</footer>
 </div>
 
 <div id="ask" hidden><p id="askText"></p><div class="row"><button id="askYes" class="acc grow"></button><button id="askNo" class="grow">Abbrechen</button></div></div>
@@ -930,12 +931,23 @@
     });
   };
   $('roomList').onclick = e => { const b = e.target.closest('[data-room]'); if (!b) return; S.rooms = S.rooms.filter(r => r.id !== b.dataset.room); save(); renderMehr(); };
-  $('exp').onclick = () => {
+  // iPad/iPhone: Teilen-Menü („In Dateien sichern“, AirDrop), weil Downloads in Home-Bildschirm-Apps unzuverlässig sind
+  const IOS = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  async function giveFile(data, name) {
+    const blob = new Blob([data], { type:'application/json' });
+    if (IOS && navigator.canShare) {
+      const f = new File([blob], name, { type:'application/json' });
+      if (navigator.canShare({ files:[f] })) { try { await navigator.share({ files:[f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return true;
+  }
+  if (IOS && !navigator.standalone) $('iosHint').hidden = false;
+  $('exp').onclick = async () => {
     const data = JSON.stringify({ app:'sitzordnung', ver:1, saved:new Date().toISOString(), classes:S.classes, rooms:S.rooms }, null, 1);
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type:'application/json' }));
-    a.download = 'sitzordnung-' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    flash('✓ Datei gespeichert (' + S.classes.length + ' Klassen)');
+    if (await giveFile(data, 'sitzordnung-' + new Date().toISOString().slice(0, 10) + '.json')) flash('✓ Datei gespeichert (' + S.classes.length + ' Klassen)');
   };
   $('imp').onchange = e => {
     const f = e.target.files[0]; if (!f) return; const rd = new FileReader();
