@@ -2,7 +2,7 @@
 // Legt nur die App-Dateien auf dem Gerät ab. Klassen und Sitzpläne liegen im
 // Browser-Speicher des Geräts und werden nie übertragen.
 // Bei jeder Änderung an der App: CACHE-Version erhöhen.
-const CACHE = 'sitz-v1.2';
+const CACHE = 'sitz-v1.3';
 const FILES = [
   './',
   './index.html',
